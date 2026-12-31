@@ -1,5 +1,6 @@
 # Hourly collector: snapshots Kalshi prices and NWS forecasts into data/kalshi.db.
-# The database lives on its own "data" branch (one commit, overwritten each run),
+# The database is stored compressed (kalshi.db.xz), because GitHub rejects files over
+# 100 MiB. It lives on its own "data" branch (one commit, overwritten each run),
 # so main stays clean and the repo doesn't grow with every snapshot.
 name: Collect hourly
 
@@ -41,7 +42,12 @@ jobs:
           set -e
           if [ $rc -eq 0 ]; then
             git fetch --depth 1 origin data
-            git cat-file blob FETCH_HEAD:kalshi.db > data/kalshi.db
+            if git cat-file -e FETCH_HEAD:kalshi.db.xz 2> /dev/null; then
+              git cat-file blob FETCH_HEAD:kalshi.db.xz > data/kalshi.db.xz
+              xz -d data/kalshi.db.xz
+            else   # older saves were uncompressed
+              git cat-file blob FETCH_HEAD:kalshi.db > data/kalshi.db
+            fi
             echo "Loaded existing database ($(du -h data/kalshi.db | cut -f1))"
           elif [ $rc -eq 2 ]; then
             echo "No data branch yet, starting a fresh database"
@@ -61,10 +67,11 @@ jobs:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           cd data
+          xz -T0 kalshi.db
           git init -q -b data
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add kalshi.db
+          git add kalshi.db.xz
           git commit -q -m "Snapshot $(date -u +%Y-%m-%dT%H:%MZ)"
           git push -q -f "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" data
           echo "Saved"
